@@ -1,0 +1,87 @@
+name: Production Read-Only Validation
+
+on:
+  workflow_dispatch:
+    inputs:
+      ui_scope:
+        description: "UI production smoke marker expression"
+        required: false
+        default: "smoke"
+        type: string
+      api_scope:
+        description: "API production smoke marker expression"
+        required: false
+        default: "api_smoke"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  production-validation:
+    name: Production read-only validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: production
+    env:
+      ENV: prod
+      PROD_BASE_URL: ${{ vars.PROD_BASE_URL }}
+      PROD_API_BASE_URL: ${{ vars.PROD_API_BASE_URL }}
+      PROD_COMMON_PWD: ${{ secrets.PROD_COMMON_PWD }}
+      PROD_DB_PASSWORD: ${{ secrets.PROD_DB_PASSWORD }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate required production inputs
+        shell: bash
+        run: |
+          set -e
+          test -n "$PROD_BASE_URL" || (echo "Missing GitHub environment variable PROD_BASE_URL" >&2; exit 1)
+          test -n "$PROD_API_BASE_URL" || (echo "Missing GitHub environment variable PROD_API_BASE_URL" >&2; exit 1)
+          test -n "$PROD_COMMON_PWD" || (echo "Missing GitHub environment secret PROD_COMMON_PWD" >&2; exit 1)
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Set up Chrome
+        uses: browser-actions/setup-chrome@v1
+
+      - name: Run production read-only validation
+        shell: bash
+        env:
+          UI_SCOPE: ${{ github.event.inputs.ui_scope || 'smoke' }}
+          API_SCOPE: ${{ github.event.inputs.api_scope || 'api_smoke' }}
+        run: |
+          set +e
+          python run.py -e prod -m "$UI_SCOPE" --no-report
+          ui_status=$?
+          python run_api.py -e prod -m "$API_SCOPE" --no-report
+          api_status=$?
+          echo "UI status=$ui_status"
+          echo "API status=$api_status"
+          if [ "$ui_status" -ne 0 ] || [ "$api_status" -ne 0 ]; then
+            exit 1
+          fi
+
+      - name: Upload production validation artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-validation-${{ github.run_id }}
+          if-no-files-found: ignore
+          retention-days: 30
+          path: |
+            logs/
+            screenshots/
+            allure-results/
+            allure-results-api/

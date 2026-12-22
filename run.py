@@ -237,7 +237,7 @@ def main() -> None:
         from common.logger import logger
         results_dir = args.results_dir
         if not os.path.isdir(results_dir):
-            print(f"❌ 找不到 {results_dir}，无法发送通知")
+            print(f"[错误] 找不到 {results_dir}，无法发送通知")
             sys.exit(1)
         print(f"[notify-only] 读取 {results_dir} 并发送通知...")
         try:
@@ -245,7 +245,7 @@ def main() -> None:
         except Exception as e:
             logger.error(f"通知发送失败: {e}")
             sys.exit(1)
-        print("✅ 通知发送完成")
+        print("[成功] 通知发送完成")
         return
 
     # 先设置环境变量，保证后续导入的配置读到正确环境
@@ -288,7 +288,7 @@ def main() -> None:
     print("\n生成 Allure 报告...")
     report_path = generate_report(results_dir, report_dir)
     if report_path:
-        print(f"  ✅ 静态报告已生成: {report_path}")
+        print(f"  [成功] 静态报告已生成: {report_path}")
     else:
         print("  ℹ️ 未生成静态报告（allure 命令不可用或生成失败）")
 
@@ -310,9 +310,9 @@ def main() -> None:
 
     # ---------- 结果 ----------
     if exit_code == 0 and result.is_success():
-        print("\n✅ 全部用例通过")
+        print("\n[成功] 全部用例通过")
     else:
-        print(f"\n❌ 存在失败用例（pytest 退出码 {exit_code}）")
+        print(f"\n[失败] 存在失败用例（pytest 退出码 {exit_code}）")
 
     sys.exit(exit_code)
 
