@@ -56,6 +56,27 @@ jobs:
       - name: Set up Chrome
         uses: browser-actions/setup-chrome@v1
 
+      - name: Start local mock production services
+        shell: bash
+        run: |
+          set -e
+          sudo sh -c 'echo "127.0.0.1 mock-prod.example.com" >> /etc/hosts'
+          openssl req -x509 -newkey rsa:2048 -nodes \
+            -keyout /tmp/mock-prod.key \
+            -out /tmp/mock-prod.crt \
+            -days 1 \
+            -subj '/CN=mock-prod.example.com' \
+            -addext 'subjectAltName=DNS:mock-prod.example.com'
+          python scripts/mock_production_server.py \
+            --ui-cert /tmp/mock-prod.crt \
+            --ui-key /tmp/mock-prod.key \
+            --ui-port 8443 \
+            --api-port 8081 > /tmp/mock-production.log 2>&1 &
+          echo $! > /tmp/mock-production.pid
+          sleep 2
+          curl -k --fail --max-time 10 https://mock-prod.example.com:8443/login
+          curl --fail --max-time 10 http://127.0.0.1:8081/api/health
+
       - name: Run production read-only validation
         shell: bash
         env:
