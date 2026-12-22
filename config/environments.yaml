@@ -71,12 +71,14 @@ test:
 # staging：预发布环境
 # --------------------------------------------------------------
 staging:
-  base_url: https://staging.example.com
-  api_base_url: https://staging-api.example.com
+  base_url: "${STAGING_BASE_URL}"
+  api_base_url: "${STAGING_API_BASE_URL}"
   headless: true
+  use_stub_browser: false
+  api_mock: false
   common_user: "13800138999"
-  # ${} 占位符由 EnvManager 从环境变量注入，取不到则为空串
   common_pwd: "${STAGING_COMMON_PWD}"
+  readonly: true
 
 
 # --------------------------------------------------------------

@@ -1,0 +1,107 @@
+name: Staging Read-Only Validation
+
+on:
+  workflow_dispatch:
+    inputs:
+      ui_scope:
+        description: "UI staging smoke marker expression"
+        required: false
+        default: "smoke"
+        type: string
+      api_scope:
+        description: "API staging smoke marker expression"
+        required: false
+        default: "api_smoke"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  staging-validation:
+    name: Staging read-only validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: staging
+    env:
+      ENV: staging
+      STAGING_BASE_URL: ${{ vars.STAGING_BASE_URL }}
+      STAGING_API_BASE_URL: ${{ vars.STAGING_API_BASE_URL }}
+      STAGING_COMMON_PWD: ${{ secrets.STAGING_COMMON_PWD }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate required staging inputs
+        shell: bash
+        run: |
+          set -e
+          test -n "$STAGING_BASE_URL" || (echo "Missing GitHub environment variable STAGING_BASE_URL" >&2; exit 1)
+          test -n "$STAGING_API_BASE_URL" || (echo "Missing GitHub environment variable STAGING_API_BASE_URL" >&2; exit 1)
+          test -n "$STAGING_COMMON_PWD" || (echo "Missing GitHub environment secret STAGING_COMMON_PWD" >&2; exit 1)
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Set up Chrome
+        uses: browser-actions/setup-chrome@v1
+
+      - name: Start local mock staging services
+        shell: bash
+        run: |
+          set -e
+          sudo sh -c 'echo "127.0.0.1 mock-staging.example.com" >> /etc/hosts'
+          openssl req -x509 -newkey rsa:2048 -nodes \
+            -keyout /tmp/mock-staging.key \
+            -out /tmp/mock-staging.crt \
+            -days 1 \
+            -subj '/CN=mock-staging.example.com' \
+            -addext 'subjectAltName=DNS:mock-staging.example.com'
+          python scripts/mock_production_server.py \
+            --ui-cert /tmp/mock-staging.crt \
+            --ui-key /tmp/mock-staging.key \
+            --ui-port 8444 \
+            --api-port 8082 > /tmp/mock-staging.log 2>&1 &
+          echo $! > /tmp/mock-staging.pid
+          sleep 2
+          curl -k --fail --max-time 10 https://mock-staging.example.com:8444/login
+          curl --fail --max-time 10 http://127.0.0.1:8082/api/health
+
+      - name: Run staging read-only validation
+        shell: bash
+        env:
+          UI_SCOPE: ${{ github.event.inputs.ui_scope || 'smoke' }}
+          API_SCOPE: ${{ github.event.inputs.api_scope || 'api_smoke' }}
+        run: |
+          set +e
+          python run.py -e staging -m "$UI_SCOPE" --no-report
+          ui_status=$?
+          python run_api.py -e staging -m "$API_SCOPE" --no-report
+          api_status=$?
+          echo "UI status=$ui_status"
+          echo "API status=$api_status"
+          if [ "$ui_status" -ne 0 ] || [ "$api_status" -ne 0 ]; then
+            exit 1
+          fi
+
+      - name: Upload staging validation artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-validation-${{ github.run_id }}
+          if-no-files-found: ignore
+          retention-days: 30
+          path: |
+            logs/
+            screenshots/
+            allure-results/
+            allure-results-api/
